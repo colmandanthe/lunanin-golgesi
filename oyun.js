@@ -45,8 +45,12 @@ function line(pts,col,width){c.beginPath();for(let p of pts)c.lineTo(...p);draw(
 function radial(x,y,r,col,a=1){if(a<=0)return;fade(a,()=>{let g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(.5,col+'66');g.addColorStop(1,col+'00');c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2)})}
 function star(x,y,r,col=snow){at(x,y,()=>{c.beginPath();for(let j=0;j<8;j++){let d=j%2?.21:1;c.lineTo(d*.78*cos(j*P/4),d*sin(j*P/4))}c.closePath();draw(col)},0,r)}
 function paw(x,y,col,k=1,r=0){at(x,y,()=>{oval(0,3,6,4.4,col);for(let j=0;j<4;j++)oval((j-1.5)*4.65,-4+abs(j-1.5)*2.3-1.5,2,2.48,col)},r,k)}
-const A=[[76,536],[121,522],[188,503],[252,476],[246,399]],B=[[255,482],[280,419],[276,350],[263,310],[208,271],[184,255]],C=[[184,255],[236,231],[306,190],[365,164]]
-const nodes=[[77,535],[254,474],[189,256],[359,161]]
+// Coordinates are in the same 450 by 800 space as the painted bowl.
+const dish=[389.5,156],feedingSpot=[337.5,165],approach=[315,165]
+const dishBarrier=[...dish,51,41]
+const dishDistance=([X,Y])=>hypot((X-dish[0])/dishBarrier[2],(Y-dish[1])/dishBarrier[3])
+const A=[[76,536],[121,522],[188,503],[252,476],[246,399]],B=[[255,482],[280,419],[276,350],[263,310],[208,271],[184,255]],C=[[184,255],[236,231],[306,190],approach,feedingSpot]
+const nodes=[[77,535],[254,474],[189,256],feedingSpot]
 let fast=0,x,y,dir,step,speed,t,mode,target,phase,angle,lamp,wake,points,goal,tapTime,tapPoint,hint,last,foot,trail,best,notice,noticeAt,done,paused,keys={},mute=false,walkBlend,fadeOut
 const bed=[68,428],gate=[76,504],ball=[169,541],initialSpot=[126,542]
 let sleep,pet,petAt,ballAt,lickAt,nextBlink,blinkAt,wasClose,aimPet,queued,hop,lift,roll,travel,vx,vy,contact,drift,hit,playSpot,apex
@@ -138,7 +142,7 @@ function petTick(dt,walking){
  }
  if(pet==='played'&&d>58)pet=''
  if(t>=nextBlink&&sleep===0&&mode==='play'){blinkAt=t;nextBlink=t+25+Math.random()*25}
- const close=dist([x,y],[388,161])<71
+ const close=dist([x,y],dish)<78
  if(close&&!wasClose&&t-lickAt>3.5)lickAt=t
  if(mode==='win'&&t-done>3.34&&lickAt<done+3)lickAt=t
  wasClose=close
@@ -175,7 +179,7 @@ function paintBall(){
   c.drawImage(decor[1],(f%8)*190,floor(f/8)*190,190,190,-21.5,-21.5,43,43)
  },drift)
 }
-const timeLimit=45
+const timeLimit=20
 let remaining,alarm,started,canNap,barked
 function reset(){
  remaining=timeLimit;started=alarm=barked=false;canNap=true
@@ -192,9 +196,9 @@ const clockX=345,clockY=460
 const clockFoot=[clockX,clockY+27,42,39]
 const clockHit=([X,Y])=>hypot(X-clockX,(Y-clockY)/1.06)<37||(abs(X-clockX)<36&&abs(Y-clockY-48)<13)
 const pauseHit=([X,Y])=>hypot(X-31,Y-31)<=25
-function allowed([X,Y]){return bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-clockFoot[0])/clockFoot[2])**2+((Y-clockFoot[1])/clockFoot[3])**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
+function allowed([X,Y]){return dishDistance([X,Y])>1&&bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-clockFoot[0])/clockFoot[2])**2+((Y-clockFoot[1])/clockFoot[3])**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
 function reachable(a,b,shade=false){
- for(let [cx,cy,w,h] of [clockFoot,[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
+ for(let [cx,cy,w,h] of [dishBarrier,clockFoot,[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
  let p=[(a[0]-cx)/w,(a[1]-cy)/h],q=[(b[0]-cx)/w,(b[1]-cy)/h]
  if(dist(p,q)>.01&&seg([0,0],p,q)<1.00005)return false
  }
@@ -242,13 +246,18 @@ function press(X,Y,drag=false){
  let bedTap=bedDist([X,Y+10])<1.04||(canNap&&bedDist([X,Y])<1.29&&!inside()),ballTap=dist(p,[ball[0],ball[1]-11])<28
  if(inside()){if(!bedTap&&!drag)cueExit([X,Y,false]);return}
  let cue=''
- if(bedTap){p=gate;cue='bed'}else if(ballTap){playSpot=targetYarn();p=playSpot;cue='yarn'}else if(!drag&&phase<2&&dist(p,nodes[phase+1])<24)p=nodes[phase+1];else if(dist(p,[388,161])<48)p=nodes[3]
+ if(bedTap){p=gate;cue='bed'}else if(ballTap){playSpot=targetYarn();p=playSpot;cue='yarn'}else if(!drag&&phase<2&&dist(p,nodes[phase+1])<24)p=nodes[phase+1];else if(dishDistance(p)<1.08)p=nodes[3]
  else {
   p=[clamp(X,34,410),clamp(Y,116,566)]
   if(!allowed(p)){let r=999,d=null;for(let v of pins)if(dist(v,p)<r){d=v;r=dist(v,p)}p=d}
  }
  if(drag&&goal&&dist(p,goal)<7)return
  let path=route(p);if(!path.length)return
+ // End the last walk straight, with both forepaws on the left of the dish.
+ if(p===feedingSpot&&x<approach[0]-5){
+  const pre=route(approach)
+  if(pre.length)path=[...pre,feedingSpot]
+ }
  if(cue==='yarn')pet=''
  started=true;aimPet=cue;points=path;goal=p;last=t
  if(!drag){tapPoint=p;tapTime=t;fx('tap')}
@@ -272,7 +281,11 @@ function tick(dt,elapsed=dt){
    }
    if(Math.ceil(remaining)<prev&&remaining<=5)fx('tick')
  }
- if(mode==='win'){petTick(dt,false);dir+=clamp(diff(t-done>2.9?-1.41:-.04,dir),-dt*4.8,dt*4.8)}if(mode!=='play'){walkBlend=max(0,walkBlend-dt*5);speed=0;return}
+ if(mode==='win'){
+  const u=ease((t-done)/.19)
+  x=mix(x,feedingSpot[0],u);y=mix(y,feedingSpot[1],u)
+  petTick(dt,false);dir+=clamp(diff(t-done>2.9?-1.41:.015,dir),-dt*6.7,dt*6.7)
+ }if(mode!=='play'){walkBlend=max(0,walkBlend-dt*5);speed=0;return}
  let dx=+!!(keys.arrowright||keys.d)-!!(keys.arrowleft||keys.a),dy=+!!(keys.arrowdown||keys.s)-!!(keys.arrowup||keys.w),manual=dx||dy
  advanceBall(dt)
  if(manual){started=true;aimPet='';goal=null;points=[];last=t}
@@ -302,7 +315,9 @@ function tick(dt,elapsed=dt){
  if(wake>1){mode='fail';done=t;points=[];goal=null;return}
  if(dist(p,nodes[1])<35&&phase===0){if(lamp===1)phase=1;else if(best<1){best=1;fx('safe')}}
  if(dist(p,nodes[2])<35&&phase===1){if(lamp===0)phase=2;else if(best<2){best=2;fx('safe')}}
- if(dist(p,nodes[3])<2.3&&phase===2){mode='win';done=t;fx('win');points=[];goal=null}
+ if(phase===2&&dist(p,feedingSpot)<2.3){
+  mode='win';done=t;fx('win');points=[];goal=null;keys={};speed=0
+ }
  if(dist(p,nodes[3])<10&&phase!==2&&t-noticeAt>3)message('Önce iki gölgeyi geç')
 }
 function scale(){return 32.3+.019*y}
@@ -315,7 +330,7 @@ function shade(){
  }
 }
 function clock(){
- const a=alarm?t-done:10,ring=a<1.29,urgent=remaining<=10&&mode==='play',jig=ring?sin(a*65)*2.2:0
+ const a=alarm?t-done:10,ring=a<1.29,urgent=remaining<=5&&mode==='play',jig=ring?sin(a*65)*2.2:0
  const hot=ring||urgent
  const X=clockX,Y=clockY
  at(X,Y+34,()=>radial(0,0,1,'#36102b',.9),0,45,10)
