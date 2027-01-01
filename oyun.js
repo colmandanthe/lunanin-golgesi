@@ -30,7 +30,9 @@ async function loadCat(){
  return bytes.buffer
 }
 
-function Luna(screen,room,sheets,canvas,sfx=()=>{},decor=[]){
+function Luna(screen,room,sheets,canvas,sfx=()=>{},decor=[],{level=1,preview=false}={}){
+const guided=level===1&&!preview
+const timeLimit=level===1?30:20
 const W=450,H=800,P=Math.PI,T=P*2,{min,max,abs,sin,cos,atan2,hypot,exp,floor,round}=Math
 let c=screen.getContext('2d'),glint='#ffdd80',snow='#fff8de',aqua='#abfff1'
 let clamp=(x,a=0,b=1)=>max(a,min(b,x)),ease=x=>clamp(x)**2*(3-2*clamp(x)),mix=(x,y,u)=>x+(y-x)*u,dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]),diff=(a,b)=>atan2(sin(a-b),cos(a-b))
@@ -50,6 +52,31 @@ const dish=[389.5,156],dishScale=.90,feedingSpot=[342,162],approach=[315,162]
 const dishBarrier=[...dish,20+30*dishScale,15+26*dishScale]
 // Cache the scaled dish and its contact shadow at native resolution for both lamp states.
 const patches=new Map()
+// In this room two hint graphics are part of the scenery. Composite clean
+// floor over them once for each light state, preserving the board seams.
+function floorMask(source,x,y,rx,ry,dx){
+ const w=rx*2,h=ry*2,layer=canvas(w,h),g=layer.getContext('2d')
+ g.drawImage(source,x-rx+dx,y-ry,w,h,0,0,w,h)
+ const grain=g.getImageData(0,0,w,h)
+ g.drawImage(source,x-rx,y-ry,w,h,0,0,w,h)
+ const cleared=g.getImageData(0,0,w,h),data=cleared.data
+ for(let j=0;j<h;j++){
+  const span=Math.sqrt(1-(j/ry-1)**2)*rx
+  const left=Math.max(0,floor(rx-span)),right=Math.min(w-1,2*rx-left)
+  const row=j*w*4
+  for(let i=left+1;i<right;i++){
+   const pos=row+i*4,u=(i-left)/(right-left)
+   for(let k=0;k<3;k++){
+    const edge=data[row+right*4+k]
+    const base=mix(data[row+left*4+k],ry>50&&j<48?mix(data[row+left*4+k]*.67,edge,ease((j-37)/11)):edge,u)
+    const detail=grain.data[pos+k]-(grain.data[pos+k-4]+grain.data[pos+k+4])*.5
+    data[pos+k]=base+detail
+   }
+  }
+ }
+ g.putImageData(cleared,0,0)
+ return layer
+}
 function drawRoom(source){
  c.drawImage(source,0,0,W,H)
  if(!source?.width)return
@@ -60,13 +87,20 @@ function drawRoom(source){
   g.translate(r,r)
   g.imageSmoothingQuality='high'
   g.drawImage(source,-cx*dishScale,-cy*dishScale,W*dishScale,H*dishScale)
+  if(!guided){
+   const floor=floorMask(source,796,236,40,23,-75)
+   g.drawImage(floor,(378-cx)*dishScale,(106.5-cy)*dishScale,40*dishScale,23*dishScale)
+  }
   const edge=g.createRadialGradient(0,-7,43,0,-7,52)
   edge.addColorStop(0,'#fff');edge.addColorStop(1,'#fff0')
   g.globalCompositeOperation='destination-in'
   g.fillStyle=edge;g.fillRect(-r,-r,r*2,r*2)
-  patches.set(source,layer)
+  const corner=guided?null:floorMask(source,817,1529,70,70,-130)
+  patches.set(source,{layer,corner})
  }
- c.drawImage(patches.get(source),cx-r,cy-r,2*r,2*r)
+ const {layer,corner}=patches.get(source)
+ c.drawImage(layer,cx-r,cy-r,2*r,2*r)
+ if(corner)c.drawImage(corner,373.5,729.5,70,70)
 }
 const dishDistance=([X,Y])=>hypot((X-dish[0])/dishBarrier[2],(Y-dish[1])/dishBarrier[3])
 const A=[[76,536],[121,522],[188,503],[252,476],[246,399]],B=[[255,482],[280,419],[276,350],[263,310],[208,271],[184,255]],C=[[184,255],[236,231],[306,190],approach,feedingSpot]
@@ -199,7 +233,6 @@ function paintBall(){
   c.drawImage(decor[1],(f%8)*190,floor(f/8)*190,190,190,-21.5,-21.5,43,43)
  },drift)
 }
-const timeLimit=20
 let remaining,alarm,started,canNap,barked
 function reset(){
  remaining=timeLimit;started=alarm=barked=false;canNap=true
@@ -259,14 +292,14 @@ function press(X,Y,drag=false){
   }
   if(clockHit(p)){message('Zilden önce bitir');return}
   if(pauseHit(p)){paused=true;keys={};return}
-  if(dist(p,[420,750])<36){hint=t+5;fx('tap');return}
+  if(guided&&dist(p,[408.5,764.5])<33){hint=t+5;fx('tap');return}
   if(dist(p,[240,698])<79||dist(p,[256,606])<61){toggle();return}
  }
  if(paused||mode!=='play'||Y>604)return
  let bedTap=bedDist([X,Y+10])<1.04||(canNap&&bedDist([X,Y])<1.29&&!inside()),ballTap=dist(p,[ball[0],ball[1]-11])<28
  if(inside()){if(!bedTap&&!drag)cueExit([X,Y,false]);return}
  let cue=''
- if(bedTap){p=gate;cue='bed'}else if(ballTap){playSpot=targetYarn();p=playSpot;cue='yarn'}else if(!drag&&phase<2&&dist(p,nodes[phase+1])<24)p=nodes[phase+1];else if(dishDistance(p)<1.08)p=nodes[3]
+ if(bedTap){p=gate;cue='bed'}else if(ballTap){playSpot=targetYarn();p=playSpot;cue='yarn'}else if(guided&&!drag&&phase<2&&dist(p,nodes[phase+1])<24)p=nodes[phase+1];else if(dishDistance(p)<1.08)p=nodes[3]
  else {
   p=[clamp(X,34,410),clamp(Y,116,566)]
   if(!allowed(p)){let r=999,d=null;for(let v of pins)if(dist(v,p)<r){d=v;r=dist(v,p)}p=d}
@@ -401,6 +434,7 @@ function dog(){
  }
 }
 function tip(){
+ if(!guided)return ""
  let rest=phase<2&&dist([x,y],nodes[phase+1])<35
  if(t-noticeAt<1.8)return notice;if(pet==='rest'&&sleep>.65)return 'Luna kestiriyor…';if(pet==='yarn')return 'Patiler iş başında!'
  if(wake>.16)return 'Çabuk, gölgeye dön!'
@@ -444,7 +478,7 @@ function finish(){
 }
 function render(){
  c.save();c.scale(screen.width/W,screen.height/H);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.lineJoin=c.lineCap='round'
- shade();dog();clock();let behind=!inside()&&y<bed[1]-18&&x<139;if(!behind)paintBed(false);if(y>=ball[1])paintBall();if(mode==='play')guide();cat();if(behind)paintBed(false);paintBed(true);if(y<ball[1])paintBall()
+ shade();dog();clock();let behind=!inside()&&y<bed[1]-18&&x<139;if(!behind)paintBed(false);if(y>=ball[1])paintBall();if(guided&&mode==='play')guide();cat();if(behind)paintBed(false);paintBed(true);if(y<ball[1])paintBall()
  if(mode==='win'){
   let f=t-done
   for(let k of [0.72,1.2,1.68,2.16]){
@@ -452,14 +486,15 @@ function render(){
    if(v>=0&&v<=1)fade(sin(v*P),()=>{for(let i of [-1,1])star(390+i*(9+9*v),139-15*v,3,'#ffedab')})
   }
  }
- if(mode==='play'){let msg=tip();at(114,639,()=>{box(-98,-28,196,56,23,'#271931ed','#e6aa70be',1.2);text(msg,0,-8,15.5,snow,600)})
+ if(mode!=='play')finish()
+ else if(guided){let msg=tip();at(114,639,()=>{box(-98,-28,196,56,23,'#271931ed','#e6aa70be',1.2);text(msg,0,-8,15.5,snow,600)})
   for(let i=0;i<3;i++){let on=phase>i,now=phase===i;dot(96+i*18,651,now?3.6:2.4,on?glint:now?snow:'#513541',snow,.9)}
- }else finish()
+ }
  if(paused){box(0,0,W,H,0,'#170f29ac');box(65,261,320,336,28,'#261a34f9','#f4c88d',1.5);text('Luna’nın Gölgesi',225,311,26);text('Zil çalmadan mamaya ulaş.',225,347,16,'#f8ddca',500)
  for(let [i,msg] of ['Devam et','Yeniden başla',mute?'Sesi aç':'Sesi kapat'].entries()){box(109,381+i*70,232,47,23,i===0?'#ffdc9b':'#433253');text(msg,225,404+i*70,17,i===0?'#281a31':snow)}}
  c.restore()
 }
-return {press,tick,render,key,reset,toggle,pauseHit,clockHit,clearKeys(){keys={}},status:()=>({x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
+return {press,tick,render,key,reset,toggle,pauseHit,clockHit,clearKeys(){keys={}},status:()=>({level,guided,x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
 }
 
 async function actor(){
@@ -573,7 +608,8 @@ function sfx(id,t,p){
 }
 export async function boot(){
  const [cat,room,...sheets]=await Promise.all([actor(),...asset.map(read)])
- const game=Luna(main,room,cat,make,sfx,sheets)
+ const preview=new URLSearchParams(location.search).get('rehber')==='0'
+ const game=Luna(main,room,cat,make,sfx,sheets,{level:1,preview})
  let last=null,pointer=null,away=document.hidden
  const coords=e=>{
   const b=main.getBoundingClientRect()
