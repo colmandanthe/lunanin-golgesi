@@ -28,7 +28,7 @@ button{margin:1rem;padding:.9rem 1.75rem;font:inherit;font-weight:bold;backgroun
 <p role="status">Salon hazırlanıyor…</p>
 <button hidden onclick="location.reload()">Tekrar dene</button></aside>
 <script type="module">
-import('./oyun.js').then(app=>app.boot()).catch(e=>{
+import('./oyun.js?v=alarm1').then(app=>app.boot()).catch(e=>{
  console.error(e)
  document.querySelector('progress').hidden=true
  document.querySelector('p').textContent=/webgl/i.test(e.message)?'Bu oyun için WebGL 2 destekli bir tarayıcı gerekiyor.':'Oyun yüklenemedi. Bağlantını kontrol edip tekrar dene.'
