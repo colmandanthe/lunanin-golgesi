@@ -1,6 +1,6 @@
 import * as THREE from './three.js'
 import {GLTFLoader} from './loader.js'
-const asset=['./room0.webp','./bed.webp','./yarn.webp','./room1.webp','./clock.webp','./puppy.webp']
+const asset=['./room0.webp?v=2','./bed.webp?v=2','./yarn.webp','./room1.webp?v=2','./clock.webp','./puppy.webp?v=2']
 async function loadCat(){
  const size=11434540,stride=786432,bytes=new Uint8Array(size)
  const bar=document.querySelector('progress'),message=document.querySelector('p')
@@ -188,9 +188,13 @@ function message(s){notice=s;noticeAt=t}
 function seg(p,a,b){let dx=b[0]-a[0],dy=b[1]-a[1],v=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy));return hypot(p[0]-a[0]-dx*v,p[1]-a[1]-dy*v)}
 function near(p,path){let r=999;for(let i=1;i<path.length;i++)r=min(r,seg(p,path[i-1],path[i]));return r}
 function safe(p){return dist(p,bed)<44||seg(p,bed,nodes[0])<25||dist(p,initialSpot)<40|| dist(p,nodes[1])<43||dist(p,nodes[2])<43||(angle<.5?min(near(p,A),near(p,C))<46:near(p,B)<44)}
-function allowed([X,Y]){return bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-358)/43)**2+((Y-591)/50)**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
+const clockX=345,clockY=460
+const clockFoot=[clockX,clockY+27,42,39]
+const clockHit=([X,Y])=>hypot(X-clockX,(Y-clockY)/1.06)<37||(abs(X-clockX)<36&&abs(Y-clockY-48)<13)
+const pauseHit=([X,Y])=>hypot(X-31,Y-31)<=25
+function allowed([X,Y]){return bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-clockFoot[0])/clockFoot[2])**2+((Y-clockFoot[1])/clockFoot[3])**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
 function reachable(a,b,shade=false){
- for(let [cx,cy,w,h] of [[358,591,43,50],[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
+ for(let [cx,cy,w,h] of [clockFoot,[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
  let p=[(a[0]-cx)/w,(a[1]-cy)/h],q=[(b[0]-cx)/w,(b[1]-cy)/h]
  if(dist(p,q)>.01&&seg([0,0],p,q)<1.00005)return false
  }
@@ -220,9 +224,17 @@ function press(X,Y,drag=false){
  let p=[X,Y]
  if(!drag){
   if(mode!=='play'){if(t-done>(mode==='win'?4.1:1.55)){reset();fx('turn')}return}
-  if(paused){if(Y>441&&Y<514){reset()}else if(Y>=521&&Y<=588){mute=!mute}else paused=false;return}
-  if(dist(p,[358,570])<43||abs(X-358)<39&&abs(Y-616)<16){message('Zil çalmadan mamaya ulaş');return}
-  if(dist(p,[31,31])<31){paused=true;keys={};return}
+  if(paused){
+   if(pauseHit(p))paused=false
+   if(X>=109&&X<=341){
+    if(Y>=381&&Y<=428)paused=false
+    else if(Y>=451&&Y<=498)reset()
+    else if(Y>=521&&Y<=568)mute=!mute
+   }
+   return
+  }
+  if(clockHit(p)){message('Zilden önce bitir');return}
+  if(pauseHit(p)){paused=true;keys={};return}
   if(dist(p,[420,750])<36){hint=t+5;fx('tap');return}
   if(dist(p,[240,698])<79||dist(p,[256,606])<61){toggle();return}
  }
@@ -305,7 +317,7 @@ function shade(){
 function clock(){
  const a=alarm?t-done:10,ring=a<1.29,urgent=remaining<=10&&mode==='play',jig=ring?sin(a*65)*2.2:0
  const hot=ring||urgent
- const X=358,Y=568
+ const X=clockX,Y=clockY
  at(X,Y+34,()=>radial(0,0,1,'#36102b',.9),0,45,10)
  if(hot)radial(X,Y,60,'#ff472c',.56+.26*cos(10*t))
  at(X+jig,Y-abs(jig),()=>{
@@ -412,7 +424,7 @@ function render(){
  for(let [i,msg] of ['Devam et','Yeniden başla',mute?'Sesi aç':'Sesi kapat'].entries()){box(109,381+i*70,232,47,23,i===0?'#ffdc9b':'#433253');text(msg,225,404+i*70,17,i===0?'#281a31':snow)}}
  c.restore()
 }
-return {press,tick,render,key,reset,toggle,status:()=>({x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
+return {press,tick,render,key,reset,toggle,pauseHit,clockHit,clearKeys(){keys={}},status:()=>({x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
 }
 
 async function actor(){
@@ -512,15 +524,67 @@ function sfx(id,t,p){
 export async function boot(){
  const [cat,room,...sheets]=await Promise.all([actor(),...asset.map(read)])
  const game=Luna(main,room,cat,make,sfx,sheets)
- let pointer=-1,last=0,held=false
- function coords(e){let b=main.getBoundingClientRect();return [(e.clientX-b.left)*450/b.width,(e.clientY-b.top)*800/b.height]}
- main.addEventListener('pointerdown',e=>{if(pointer!==-1)return;e.preventDefault();sound();pointer=e.pointerId;main.setPointerCapture(pointer);let p=coords(e),s=game.status();held=!s.paused&&s.mode==='play'&&p[1]<595&&p[1]>92;game.press(...p)})
- main.addEventListener('pointermove',e=>{if(e.pointerId!==pointer||!held)return;game.press(...coords(e),true)})
- for(let type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,e=>{if(e.pointerId===pointer)pointer=-1})
- window.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft',' '].includes(e.key))e.preventDefault();if(!e.repeat){sound();game.key(e.key,true)}})
+ let last=null,pointer=null,away=document.hidden
+ const coords=e=>{
+  const b=main.getBoundingClientRect()
+  return [(e.clientX-b.left)*450/b.width,(e.clientY-b.top)*800/b.height]
+ }
+ function release(){
+  const p=pointer
+  pointer=null
+  if(p&&main.hasPointerCapture?.(p.id))main.releasePointerCapture(p.id)
+ }
+ main.addEventListener('contextmenu',e=>e.preventDefault())
+ main.addEventListener('pointerdown',e=>{
+  if(away||e.isPrimary===false||e.button!==0)return
+  if(pointer&&pointer.id!==e.pointerId)return
+  e.preventDefault()
+  const pos=coords(e),s=game.status()
+  const pending=!s.paused&&s.mode==='play'&&game.pauseHit(pos)
+  const move=!pending&&!s.paused&&s.mode==='play'&&pos[1]<595&&pos[1]>92&&!game.clockHit(pos)
+  pointer={id:e.pointerId,pos,pending,move}
+  if(main.setPointerCapture)try{main.setPointerCapture(e.pointerId)}catch{}
+  sound()
+  if(!pending)game.press(...pos)
+ })
+ main.addEventListener('pointermove',e=>{
+  if(!pointer||e.pointerId!==pointer.id||away)return
+  const pos=coords(e)
+  if(pointer.pending&&(!game.pauseHit(pos)||Math.hypot(pos[0]-pointer.pos[0],pos[1]-pointer.pos[1])>13))pointer.pending=false
+  if(pointer.move&&pos[0]>=0&&pos[0]<=450&&pos[1]>=92&&pos[1]<=595)game.press(...pos,true)
+ })
+ main.addEventListener('pointerup',e=>{
+  if(!pointer||e.pointerId!==pointer.id)return
+  const pos=coords(e),tap=pointer.pending&&game.pauseHit(pos)&&Math.hypot(pos[0]-pointer.pos[0],pos[1]-pointer.pos[1])<=13
+  release()
+  if(tap&&!away&&!game.status().paused&&game.status().mode==='play')game.press(...pos)
+ })
+ for(let type of ['pointercancel','lostpointercapture'])main.addEventListener(type,e=>{
+  if(pointer&&e.pointerId===pointer.id)pointer=null
+ })
+ window.addEventListener('keydown',e=>{
+  if(away||e.metaKey||e.ctrlKey||e.altKey||e.isComposing)return
+  if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft',' '].includes(e.key))e.preventDefault()
+  if(!e.repeat){sound();game.key(e.key,true)}
+ })
  window.addEventListener('keyup',e=>game.key(e.key,false))
- document.addEventListener('visibilitychange',()=>{last=0;if(document.hidden&&game.status().started&&!game.status().paused&&game.status().mode==='play')game.key('Escape',true)})
- window.addEventListener('blur',()=>{last=0;pointer=-1;if(!game.status().paused&&game.status().mode==='play')game.key('Escape',true)})
- function frame(t){let real=last?Math.max(0,(t-last)/1000):0,remain=Math.min(.084,real),extra=real-remain;last=t;while(remain>.00001){let dt=Math.min(remain,1/90);game.tick(dt,dt+extra);extra=0;remain-=dt}game.render();requestAnimationFrame(frame)}
+ // An in-app browser can blur while the page is still visible.
+ window.addEventListener('blur',()=>{game.clearKeys();if(pointer?.pending)release()})
+ function suspend(hidden){
+  away=hidden;last=null
+  if(hidden){release();game.clearKeys()}
+ }
+ document.addEventListener('visibilitychange',()=>suspend(document.hidden))
+ window.addEventListener('pagehide',()=>suspend(true))
+ window.addEventListener('pageshow',()=>suspend(document.hidden))
+ function frame(t){
+  if(!away&&!document.hidden){
+   let real=last===null?0:Math.max(0,(t-last)/1000),remain=Math.min(.084,real),extra=real-remain
+   last=t
+   while(remain>.00001){const dt=Math.min(remain,1/90);game.tick(dt,dt+extra);extra=0;remain-=dt}
+   game.render()
+  }else last=null
+  requestAnimationFrame(frame)
+ }
  game.render();document.querySelector('aside').hidden=true;requestAnimationFrame(frame)
 }
