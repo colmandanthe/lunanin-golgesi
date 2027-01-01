@@ -46,8 +46,28 @@ function radial(x,y,r,col,a=1){if(a<=0)return;fade(a,()=>{let g=c.createRadialGr
 function star(x,y,r,col=snow){at(x,y,()=>{c.beginPath();for(let j=0;j<8;j++){let d=j%2?.21:1;c.lineTo(d*.78*cos(j*P/4),d*sin(j*P/4))}c.closePath();draw(col)},0,r)}
 function paw(x,y,col,k=1,r=0){at(x,y,()=>{oval(0,3,6,4.4,col);for(let j=0;j<4;j++)oval((j-1.5)*4.65,-4+abs(j-1.5)*2.3-1.5,2,2.48,col)},r,k)}
 // Coordinates are in the same 450 by 800 space as the painted bowl.
-const dish=[389.5,156],feedingSpot=[337.5,165],approach=[315,165]
-const dishBarrier=[...dish,51,41]
+const dish=[389.5,156],dishScale=.90,feedingSpot=[342,162],approach=[315,162]
+const dishBarrier=[...dish,20+30*dishScale,15+26*dishScale]
+// Cache the scaled dish and its contact shadow at native resolution for both lamp states.
+const patches=new Map()
+function drawRoom(source){
+ c.drawImage(source,0,0,W,H)
+ if(!source?.width)return
+ const [cx,cy]=dish,r=56
+ if(!patches.has(source)){
+  const size=round(2*r*source.width/W),layer=canvas(size,size),g=layer.getContext('2d')
+  g.scale(size/(2*r),size/(2*r))
+  g.translate(r,r)
+  g.imageSmoothingQuality='high'
+  g.drawImage(source,-cx*dishScale,-cy*dishScale,W*dishScale,H*dishScale)
+  const edge=g.createRadialGradient(0,-7,43,0,-7,52)
+  edge.addColorStop(0,'#fff');edge.addColorStop(1,'#fff0')
+  g.globalCompositeOperation='destination-in'
+  g.fillStyle=edge;g.fillRect(-r,-r,r*2,r*2)
+  patches.set(source,layer)
+ }
+ c.drawImage(patches.get(source),cx-r,cy-r,2*r,2*r)
+}
 const dishDistance=([X,Y])=>hypot((X-dish[0])/dishBarrier[2],(Y-dish[1])/dishBarrier[3])
 const A=[[76,536],[121,522],[188,503],[252,476],[246,399]],B=[[255,482],[280,419],[276,350],[263,310],[208,271],[184,255]],C=[[184,255],[236,231],[306,190],approach,feedingSpot]
 const nodes=[[77,535],[254,474],[189,256],feedingSpot]
@@ -322,8 +342,8 @@ function tick(dt,elapsed=dt){
 }
 function scale(){return 32.3+.019*y}
 function shade(){
- c.drawImage(room,0,0,W,H)
- if(angle>0)fade(ease(angle),()=>c.drawImage(decor[2],0,0,W,H))
+ drawRoom(room)
+ if(angle>0)fade(ease(angle),()=>drawRoom(decor[2]))
  for(let j=0;j<20;j++){
   const Y=127+(j*136.27-t*(4+j%4)+80000)%409,X=38+(j*135.7)%355+sin(t+j)*9
   fade(.27+.18*sin(t*2+j),()=>dot(X,Y,.58+j%3*.18,'#fff4cf'))
@@ -398,7 +418,7 @@ function guide(){
   fade(.78+.17*b,()=>{radial(X,Y,33,glint,.38);dot(X,Y,18,'#36234095','#ffeda2a0',1.35);paw(X,Y,snow,1.13,.28);star(X+15,Y-13,4+b*2)})
  }else{
   let X=light?237:389,Y=light?717:159
-  let k=light?45:31;radial(X,Y,k*1.48,glint,.45)
+  let k=light?45:31*dishScale;radial(X,Y,k*1.48,glint,.45)
   dot(X,Y,k+3*b,null,'#fff8bd',1.9);star(X+24,Y-k+6,9+b*4)
  }
  if(goal&&aimPet!=='bed')fade(.48+.14*cos(t*6),()=>dot(...goal,9,null,aqua,1.65))
@@ -454,6 +474,21 @@ async function actor(){
  stage.add(new THREE.HemisphereLight(0xfff4ed,0xbfc4d2,1.52))
  function sun(rgb,x,y,z,p){let light=new THREE.DirectionalLight(rgb,p);light.position.set(x,y,z);stage.add(light);return light}
  const key=sun(0xffdabc,3,4,3,2.4);sun(0xb4ceff,-2,4,-3,4.6);sun(0xffcc8d,2,2,-4,2)
+ // Lean into the first row of food, easing out before the lick.
+ // Correct the Eat tracks once, so replaying the clip cannot accumulate offsets.
+ const eat=gltf.animations.find(a=>a.name==='Eat')
+ const lean={Chest:.024,Neck:.035,Head:.029,UpperArmL:-.012,UpperArmR:-.012,ForearmL:-.012,ForearmR:-.012}
+ const ramp=x=>(x=Math.min(1,Math.max(0,x)),x*x*(3-2*x))
+ for(const track of eat.tracks){
+  const [bone,property]=track.name.split('.')
+  if(property!=='position'||!Object.hasOwn(lean,bone))continue
+  track.values=track.values.slice()
+  for(let i=0;i<track.times.length;i++){
+   const t=track.times[i],w=ramp((t-.1)/.46)*ramp((2.74-t)/.46)
+   track.values[3*i]+=w*lean[bone]
+   if(bone==='Head')track.values[3*i+1]+=w*.014
+  }
+ }
  const mixer=new THREE.AnimationMixer(model),clips=Object.fromEntries(gltf.animations.map(c=>[c.name,mixer.clipAction(c).play()]))
  for(let a of Object.values(clips))a.setEffectiveWeight(0)
  const tail=Array.from({length:12},(_,i)=>model.getObjectByName("Tail"+String(i).padStart(2,"0")))
