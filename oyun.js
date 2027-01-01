@@ -30,9 +30,9 @@ async function loadCat(){
  return bytes.buffer
 }
 
-function Luna(screen,room,sheets,canvas,sfx=()=>{},decor=[],{level=1,preview=false}={}){
-const guided=level===1&&!preview
-const timeLimit=level===1?30:20
+function Luna(screen,room,sheets,canvas,sfx=()=>{},decor=[],{level=1,preview=false,kitchen=false,visit=null}={}){
+const guided=!kitchen&&level===1&&!preview
+const timeLimit=kitchen?20:level===1?30:20
 const W=450,H=800,P=Math.PI,T=P*2,{min,max,abs,sin,cos,atan2,hypot,exp,floor,round}=Math
 let c=screen.getContext('2d'),glint='#ffdd80',snow='#fff8de',aqua='#abfff1'
 let clamp=(x,a=0,b=1)=>max(a,min(b,x)),ease=x=>clamp(x)**2*(3-2*clamp(x)),mix=(x,y,u)=>x+(y-x)*u,dist=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]),diff=(a,b)=>atan2(sin(a-b),cos(a-b))
@@ -48,7 +48,7 @@ function radial(x,y,r,col,a=1){if(a<=0)return;fade(a,()=>{let g=c.createRadialGr
 function star(x,y,r,col=snow){at(x,y,()=>{c.beginPath();for(let j=0;j<8;j++){let d=j%2?.21:1;c.lineTo(d*.78*cos(j*P/4),d*sin(j*P/4))}c.closePath();draw(col)},0,r)}
 function paw(x,y,col,k=1,r=0){at(x,y,()=>{oval(0,3,6,4.4,col);for(let j=0;j<4;j++)oval((j-1.5)*4.65,-4+abs(j-1.5)*2.3-1.5,2,2.48,col)},r,k)}
 // Coordinates are in the same 450 by 800 space as the painted bowl.
-const dish=[389.5,156],dishScale=.90,feedingSpot=[342,162],approach=[315,162]
+const dish=kitchen?[317,213]:[389.5,156],dishScale=.90,feedingSpot=kitchen?[265,219]:[342,162],approach=kitchen?[238,219]:[315,162]
 const dishBarrier=[...dish,20+30*dishScale,15+26*dishScale]
 // Cache the scaled dish and its contact shadow at native resolution for both lamp states.
 const patches=new Map()
@@ -106,12 +106,176 @@ const dishDistance=([X,Y])=>hypot((X-dish[0])/dishBarrier[2],(Y-dish[1])/dishBar
 const A=[[76,536],[121,522],[188,503],[252,476],[246,399]],B=[[255,482],[280,419],[276,350],[263,310],[208,271],[184,255]],C=[[184,255],[236,231],[306,190],approach,feedingSpot]
 const nodes=[[77,535],[254,474],[189,256],feedingSpot]
 let fast=0,x,y,dir,step,speed,t,mode,target,phase,angle,lamp,wake,points,goal,tapTime,tapPoint,hint,last,foot,trail,best,notice,noticeAt,done,paused,keys={},mute=false,walkBlend,fadeOut
-const bed=[68,428],gate=[76,504],ball=[169,541],initialSpot=[126,542]
+// The display and the safe area share one shadow axis per lamp.
+const lamps=[
+ {foot:[213,533],path:[[389,547],[372,630],[301,681]],length:153,base:58,end:65},
+ {foot:[158,343],path:[[54,303],[34,366],[52,439]],length:170,base:29,end:43}
+]
+const kitchenBlocks=[ [213,517,88,71],[158,343,49,36],[403,353,111,87],[339,424,41,56],dishBarrier ]
+const kitchenPins=[[113,556],[136,521],[146,492],[170,475],[217,495],[277,520],[285,590],[219,606],[146,621],[129,417],[99,355],[103,287],[156,293],[214,342],[213,375],[176,399],[231,298],[232,240],[305,275],[266,370],[75,526],[90,465],[300,633],approach,feedingSpot]
+function lightAt(a,u){
+ const [p,q,r]=a.path,v=1-u
+ return [0,1].map(j=>p[j]*v*v+2*q[j]*u*v+r[j]*u*u)
+}
+function refreshLight(a){
+ a.pos=lightAt(a,ease(a.u))
+ const [X,Y]=a.foot
+ a.rot=atan2(Y-a.pos[1],X-a.pos[0])
+ a.cs=cos(a.rot);a.sn=sin(a.rot)
+}
+function kitchenReset(){
+ for(const a of lamps){a.u=a.target=0;refreshLight(a)}
+}
+function lanternAt(p){
+ return lamps.findIndex(a=>hypot((p[0]-a.pos[0])/40,(p[1]-a.pos[1]+34)/53)<1)
+}
+function shiftLight(i){
+ if(paused||mode!=='play')return
+ const a=lamps[i]
+ a.target=1-a.target;started=true;fx('turn')
+}
+function kitchenTick(dt){
+ for(const a of lamps)if(a.u!==a.target){
+  a.u+=clamp(a.target-a.u,-dt*1.18,dt*1.18)
+  refreshLight(a)
+ }
+}
+function kitchenShade([X,Y]){
+ if(hypot((X-212)/106,(Y-523)/65)<1)return true
+ return lamps.some(a=>{
+  const dx=X-a.foot[0],dy=Y-a.foot[1],along=dx*a.cs+dy*a.sn
+  const side=dy*a.cs-dx*a.sn
+  const radius=mix(a.base,a.end,clamp(along/a.length))
+  const over=along-clamp(along,0,a.length)
+  return hypot(side,over*(a===lamps[0]?.73:1))<radius+5
+ })
+}
+function onFloor([X,Y]){
+ return X>=31&&X<=418&&Y>max(146,253-.61*X,.598*X-5)&&Y<min(711,600+.94*X,1020-.9*X)
+}
+function kitchenAllowed(p){
+ return onFloor(p)&&kitchenBlocks.every(([X,Y,w,h])=>hypot((p[0]-X)/w,(p[1]-Y)/h)>1)&&
+ lamps.every(a=>hypot((p[0]-a.pos[0])/43,(p[1]-a.pos[1])/34)>1)
+}
+function kitchenTap(p,drag){
+ const i=lanternAt(p)
+ if(i>=0){if(!drag)shiftLight(i);return}
+ if(!onFloor(p)&&dishDistance(p)>1.12)return
+ if(dishDistance(p)<1.12)p=feedingSpot
+ if(!kitchenAllowed(p)){
+  const options=kitchenPins.filter(kitchenAllowed).sort((a,b)=>dist(p,a)-dist(p,b))
+  if(!options.length||dist(p,options[0])>74)return
+  p=options[0]
+ }
+ if(drag&&goal&&dist(p,goal)<7)return
+ const via=p===feedingSpot&&x<approach[0]-4
+ const path=route(via?approach:p)
+ if(!path.length)return
+ if(via)path.push(p)
+ started=true;goal=p;points=path
+ if(!drag)fx('tap')
+}
+const art=[[128,39,397,555],[670,38,500,567],[103,623,442,599],[672,704,485,480]]
+function prop(id,X,Y,w,h){
+ const [u,v,r,b]=art[id],k=decor[6].width/1254
+ c.drawImage(decor[6],u*k,v*k,r*k,b*k,X-w/2,Y-h,w,h)
+}
+function ground(X,Y,w,h,alpha=.95){
+ at(X,Y,()=>radial(0,0,1,'#260f29',alpha),0,w,h)
+}
+// Pre-render soft silhouettes. The handle and utensil shadows extend past the bodies.
+function silhouette(a,index){
+ const layer=canvas(680,348),g=layer.getContext('2d')
+ g.scale(2,2);g.translate(72,87)
+ const L=a.length,B=a.base,D=a.end
+ g.fillStyle=g.strokeStyle='#241737'
+ g.lineCap='round';g.lineJoin='round'
+ if(!index){
+  g.lineWidth=17
+  for(const offset of [-50,-4,47]){
+   g.beginPath();g.moveTo(-10,offset*.86);g.lineTo(L,offset);g.stroke()
+  }
+  g.beginPath();g.ellipse(10,0,59,54,0,0,T);g.fill()
+  g.beginPath();g.ellipse(L-7,0,102,68,0,0,T);g.fill()
+ }else{
+ g.beginPath()
+ g.moveTo(0,-B);g.bezierCurveTo(52,-B-5,L-48,-D,L,-D)
+ g.bezierCurveTo(L+D*1.06,-D,L+D*1.06,D,L,D)
+ g.bezierCurveTo(L-36,D,45,B+5,0,B)
+ g.bezierCurveTo(-B,B,-B,-B,0,-B);g.fill()
+ for(const [h,dir,width] of [[46,-.28,13],[62,.03,11],[43,.31,13]]){
+  g.save();g.translate(L-5,dir*74);g.rotate(dir);g.lineWidth=9
+  g.beginPath();g.moveTo(-38,0);g.lineTo(h,0);g.stroke()
+  g.beginPath();g.ellipse(h,0,19,width,0,0,T);g.fill();g.restore()
+ }
+ }
+ // Blur the alpha mask once. Canvas filter support varies in mobile webviews.
+ const w=340,h=174,soft=canvas(w,h),b=soft.getContext('2d')
+ b.drawImage(layer,0,0,w,h)
+ const im=b.getImageData(0,0,w,h),data=im.data
+ const scan=new Float32Array(w*h),temp=new Float32Array(w*h)
+ for(let j=0;j<w*h;j++)scan[j]=data[j*4+3]
+ const radius=index?4:5
+ for(let pass=0;pass<3;pass++){
+  for(let j=0;j<h;j++)for(let i=0,sum=0;i<w+radius;i++){
+   if(i<w)sum+=scan[j*w+i]
+   if(i>2*radius)sum-=scan[j*w+i-2*radius-1]
+   if(i>=radius)temp[j*w+i-radius]=sum/(2*radius+1)
+  }
+  for(let i=0;i<w;i++)for(let j=0,sum=0;j<h+radius;j++){
+   if(j<h)sum+=temp[j*w+i]
+   if(j>2*radius)sum-=temp[(j-2*radius-1)*w+i]
+   if(j>=radius)scan[(j-radius)*w+i]=sum/(2*radius+1)
+  }
+ }
+ for(let j=0;j<w*h;j++){data[4*j]=37;data[4*j+1]=24;data[4*j+2]=56;data[4*j+3]=scan[j]}
+ b.putImageData(im,0,0)
+ return soft
+}
+function kitchenDraw(){
+ c.drawImage(decor[5],0,0,W,H)
+ for(const a of lamps)radial(...a.pos,175,'#ffbd42',.58)
+ for(const [i,a] of lamps.entries()){
+  if(!a.mask)a.mask=silhouette(a,i)
+  at(...a.foot,()=>fade(.77,()=>c.drawImage(a.mask,-72,-87,340,174)),a.rot)
+ }
+ const layers=[]
+ for(const a of lamps){
+  const [X,Y]=a.pos
+  ground(X,Y-1,51,19)
+  layers.push([Y,()=>{
+   radial(X,Y-38,65+sin(t*9)*2,'#ffb43b',.64)
+   prop(0,X,Y+2,64,87);radial(X,Y-31,23,'#fff17a',.18+.06*cos(t*10))
+  }])
+ }
+ ground(213,523,132,75);ground(156,540,25,10);ground(273,540,25,10);ground(213,567,22,9);ground(158,343,58,24)
+ ground(dish[0],dish[1]+14,43,19)
+ ground(408,390,140,71,.86)
+ oval(422,355,95,72,'#643b2a')
+ oval(422,351,96,72,'#986647')
+ oval(422,346,96,72,'#e4b38d')
+ prop(3,dish[0],dish[1]+22,56,49)
+ at(450,342,()=>{c.scale(.92,.92);c.translate(-450,-337);dog()})
+ c.save()
+ c.translate(450,354);c.scale(.83,.83);c.translate(-450,-367)
+ c.beginPath();c.moveTo(450,386);c.bezierCurveTo(404,373,387,411,379,452)
+ c.lineTo(370,466);c.bezierCurveTo(391,484,425,494,450,497);c.closePath();c.clip()
+ c.drawImage(room,0,0,W,H);c.restore()
+ clock()
+ layers.push([533,()=>c.drawImage(decor[7],107,369,213,211)],[343,()=>prop(2,158,354,80,109)],[y,cat])
+ layers.sort((a,b)=>a[0]-b[0])
+ for(const [,paint] of layers)paint()
+ c.save();c.shadowColor='#23162b99';c.shadowBlur=10;c.shadowOffsetY=4
+ c.beginPath();c.arc(31,31,22,0,T);c.clip();c.drawImage(room,0,0,W,H);c.restore()
+ c.save();c.beginPath();c.roundRect(147.5,10,155,47,23.5);c.clip();c.drawImage(room,0,0,W,H);c.restore()
+}
+
+const bed=kitchen?[-500,-500]:[68,428],gate=[76,504],ball=[169,541],initialSpot=[126,542]
 let sleep,pet,petAt,ballAt,lickAt,nextBlink,blinkAt,wasClose,aimPet,queued,hop,lift,roll,travel,vx,vy,contact,drift,hit,playSpot,apex
 const bedDist=p=>hypot((p[0]-bed[0])/66,(p[1]-bed[1])/54)
 function clearPet(){
  sleep=lift=roll=travel=vx=vy=drift=apex=0;hop=-1;pet=aimPet='';queued=null;wasClose=hit=false;petAt=ballAt=lickAt=blinkAt=-10;nextBlink=25+Math.random()*25
- ball[0]=169;ball[1]=541;playSpot=initialSpot.slice();contact=0
+ ball[0]=kitchen?-500:169;ball[1]=541;playSpot=initialSpot.slice();contact=0
 }
 function enter(n){pet=n;petAt=t}
 function inside(){return ['up','rest','wake','down'].includes(pet)}
@@ -237,29 +401,30 @@ let remaining,alarm,started,canNap,barked
 function reset(){
  remaining=timeLimit;started=alarm=barked=false;canNap=true
  clearPet()
- x=77;y=535;fast=0;dir=-1.19;step=0;speed=0;t=0;phase=0;lamp=0;angle=0;mode='play';points=[];goal=null;tapTime=-3;tapPoint=null;hint=3.5;wake=0;last=0;foot=0;trail=[];best=0;notice='';noticeAt=-8;paused=false;done=0;walkBlend=0;keys={};fadeOut=0
+ if(kitchen)kitchenReset()
+ x=77;y=kitchen?541:535;fast=0;dir=-1.19;step=0;speed=0;t=0;phase=0;lamp=0;angle=0;mode='play';points=[];goal=null;tapTime=-3;tapPoint=null;hint=3.5;wake=0;last=0;foot=0;trail=[];best=0;notice='';noticeAt=-8;paused=false;done=0;walkBlend=0;keys={};fadeOut=0
 }
 reset()
 function fx(id){if(!mute)sfx(id,t,(x-225)/225)}
 function message(s){notice=s;noticeAt=t}
 function seg(p,a,b){let dx=b[0]-a[0],dy=b[1]-a[1],v=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy));return hypot(p[0]-a[0]-dx*v,p[1]-a[1]-dy*v)}
 function near(p,path){let r=999;for(let i=1;i<path.length;i++)r=min(r,seg(p,path[i-1],path[i]));return r}
-function safe(p){return dist(p,bed)<44||seg(p,bed,nodes[0])<25||dist(p,initialSpot)<40|| dist(p,nodes[1])<43||dist(p,nodes[2])<43||(angle<.5?min(near(p,A),near(p,C))<46:near(p,B)<44)}
-const clockX=345,clockY=460
+function safe(p){if(kitchen)return kitchenShade(p);return dist(p,bed)<44||seg(p,bed,nodes[0])<25||dist(p,initialSpot)<40|| dist(p,nodes[1])<43||dist(p,nodes[2])<43||(angle<.5?min(near(p,A),near(p,C))<46:near(p,B)<44)}
+const clockX=kitchen?339:345,clockY=kitchen?402:460
 const clockFoot=[clockX,clockY+27,42,39]
 const clockHit=([X,Y])=>hypot(X-clockX,(Y-clockY)/1.06)<37||(abs(X-clockX)<36&&abs(Y-clockY-48)<13)
 const pauseHit=([X,Y])=>hypot(X-31,Y-31)<=25
-function allowed([X,Y]){return dishDistance([X,Y])>1&&bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-clockFoot[0])/clockFoot[2])**2+((Y-clockFoot[1])/clockFoot[3])**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
+function allowed([X,Y]){if(kitchen)return kitchenAllowed([X,Y]);return dishDistance([X,Y])>1&&bedDist([X,Y])>1&&X>=33&&X<=412&&Y>=115&&Y<=567&&((X-clockFoot[0])/clockFoot[2])**2+((Y-clockFoot[1])/clockFoot[3])**2>1&&((X-192)/70)**2+((Y-372)/75)**2>1&&((X-96)/74)**2+((Y-224)/83)**2>1&&((X-405)/105)**2+((Y-369)/117)**2>1&&((X-254)/73)**2+((Y-613)/74)**2>1}
 function reachable(a,b,shade=false){
- for(let [cx,cy,w,h] of [dishBarrier,clockFoot,[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
+ for(let [cx,cy,w,h] of kitchen?kitchenBlocks:[dishBarrier,clockFoot,[68,428,66,54],[192,372,70,75],[96,224,74,83],[405,369,105,117],[254,613,73,74]]){
  let p=[(a[0]-cx)/w,(a[1]-cy)/h],q=[(b[0]-cx)/w,(b[1]-cy)/h]
  if(dist(p,q)>.01&&seg([0,0],p,q)<1.00005)return false
  }
  let n=Math.ceil(dist(a,b)/5);for(let j=1;j<=n;j++){let p=[mix(a[0],b[0],j/n),mix(a[1],b[1],j/n)];if(!allowed(p)||shade&&!safe(p))return false}return true}
-const pins=[gate,[130,461],[140,431],[136,414],[116,474],[112,486],[160,453],[47,347],[126,452],[89,412],[149,321],[176,295],[195,278],[267,296],[278,363],[278,420],[305,466],[324,491],[235,463],[294,234],[147,119],[237,536],[72,456],...A,...B,...C,...nodes].filter(allowed)
+const pins=kitchen?kitchenPins:[gate,[130,461],[140,431],[136,414],[116,474],[112,486],[160,453],[47,347],[126,452],[89,412],[149,321],[176,295],[195,278],[267,296],[278,363],[278,420],[305,466],[324,491],[235,463],[294,234],[147,119],[237,536],[72,456],...A,...B,...C,...nodes].filter(allowed)
 function route(to){
  let p=[x,y];if(reachable(p,to,true))return [to]
- let q=[p,...pins,to],cost=q.map(()=>1e6),via=[],used=new Set();cost[0]=0
+ let q=[p,...(kitchen?pins.filter(kitchenAllowed):pins),to],cost=q.map(()=>1e6),via=[],used=new Set();cost[0]=0
  for(let z=0;z<q.length;z++){
   let i=-1;for(let j=0;j<q.length;j++)if(!used.has(j)&&(i<0||cost[j]<cost[i]))i=j
   if(i===q.length-1||cost[i]===1e6)break
@@ -272,6 +437,7 @@ function route(to){
 }
 function toggle(){
  if(mode!=='play'||paused)return
+ if(kitchen){shiftLight(y>420?0:1);return}
  if(abs(lamp-angle)>.2)return
  started=true;aimPet="";lamp=1-lamp;fx('turn');tapPoint=[237,717];tapTime=t;hint=t+3;points=[];goal=null;last=t;noticeAt=-8
  if(lamp===1&&dist([x,y],nodes[1])<46)phase=1
@@ -280,7 +446,15 @@ function toggle(){
 function press(X,Y,drag=false){
  let p=[X,Y]
  if(!drag){
-  if(mode!=='play'){if(t-done>(mode==='win'?4.1:1.55)){reset();fx('turn')}return}
+  if(mode!=='play'){
+   if(mode==='win'&&visit){
+    if(t-done<4.52||X<121||X>329)return
+    if(Y>=480&&Y<=523){visit(kitchen?'salon':'mutfak');return}
+    if(Y<426||Y>472)return
+   }
+   if(t-done>(mode==='win'?4.1:1.55)){reset();fx('turn')}
+   return
+  }
   if(paused){
    if(pauseHit(p))paused=false
    if(X>=109&&X<=341){
@@ -292,10 +466,13 @@ function press(X,Y,drag=false){
   }
   if(clockHit(p)){message('Zilden önce bitir');return}
   if(pauseHit(p)){paused=true;keys={};return}
+  if(kitchen)return kitchenTap(p,false)
   if(guided&&dist(p,[408.5,764.5])<33){hint=t+5;fx('tap');return}
   if(dist(p,[240,698])<79||dist(p,[256,606])<61){toggle();return}
  }
- if(paused||mode!=='play'||Y>604)return
+ if(paused||mode!=='play')return
+ if(kitchen)return kitchenTap(p,drag)
+ if(Y>604)return
  let bedTap=bedDist([X,Y+10])<1.04||(canNap&&bedDist([X,Y])<1.29&&!inside()),ballTap=dist(p,[ball[0],ball[1]-11])<28
  if(inside()){if(!bedTap&&!drag)cueExit([X,Y,false]);return}
  let cue=''
@@ -318,12 +495,14 @@ function press(X,Y,drag=false){
 function key(k,down){
  k=k.toLowerCase();if(!down){keys[k]=false;return}
  if(k==='escape'||k==='p'){paused=!paused;keys={};return}
+ if(kitchen&&(k==='1'||k==='2')){shiftLight(+k-1);return}
  if(k==='r'){reset();return}
  if(k===' '||k==='enter'){if(mode!=='play')reset();else if(paused)paused=false;else toggle();return}
  keys[k]=true
 }
 function tick(dt,elapsed=dt){
  if(paused)return;t+=dt
+ if(kitchen&&mode==='play')kitchenTick(dt)
  angle+=clamp(lamp-angle,-dt*1.82,dt*1.82)
  if(mode==='fail'&&!barked&&t-done>=.31){fx('bark');barked=true}
  if(mode==='play'&&started){
@@ -363,15 +542,15 @@ function tick(dt,elapsed=dt){
  }
  if(!canNap&&bedDist([x,y])>1.55)canNap=true
  let p=[x,y],lit=!safe(p)
- if(lit&&t>1.1)wake+=dt*(x>277&&y>260?.94:.72)
+ if(lit&&(kitchen||t>1.1))wake+=dt*(kitchen?1.16:x>277&&y>260?.94:.72)
  else wake=max(0,wake-dt*.96)
  if(wake>1){mode='fail';done=t;points=[];goal=null;return}
- if(dist(p,nodes[1])<35&&phase===0){if(lamp===1)phase=1;else if(best<1){best=1;fx('safe')}}
+ if(!kitchen&&dist(p,nodes[1])<35&&phase===0){if(lamp===1)phase=1;else if(best<1){best=1;fx('safe')}}
  if(dist(p,nodes[2])<35&&phase===1){if(lamp===0)phase=2;else if(best<2){best=2;fx('safe')}}
- if(phase===2&&dist(p,feedingSpot)<2.3){
+ if((kitchen||phase===2)&&dist(p,feedingSpot)<2.3){
   mode='win';done=t;fx('win');points=[];goal=null;keys={};speed=0
  }
- if(dist(p,nodes[3])<10&&phase!==2&&t-noticeAt>3)message('Önce iki gölgeyi geç')
+ if(!kitchen&&dist(p,nodes[3])<10&&phase!==2&&t-noticeAt>3)message('Önce iki gölgeyi geç')
 }
 function scale(){return 32.3+.019*y}
 function shade(){
@@ -472,29 +651,36 @@ function cat(){
 function finish(){
  let u=ease((t-done-(mode==="win"?4.05:1.34))/.58),won=mode==='win'
  if(won&&t-done>3.8){box(199,19,41,31,9,'#ffebc3');text('1/1',220,35,19,'#46262a');for(let i=0;i<21;i++){let a=2.4*i,q=clamp((t-done-3.8-i*.015)/1.43),r=25+q*(45+i*2);star(367+r*cos(a),161+r*sin(a)+29*q*q,(5+i%8)*sin(P*q),i%3?glint:snow)}}
- fade(u,()=>{box(0,0,W,H,0,'#140c2390');at(225,393,()=>{box(-161,-86,322,188,27,'#291e39f8','#eeb578',1.7)
-  paw(0,-84,'#ffd685',1.65);text(won?'Afiyet olsun, Luna!':alarm?'Süre doldu!':'Köpek uyandı',0,-32,25);text(won?'İki gölgeyi de sessizce geçtin.':alarm?'Zil çaldı, köpek uyandı.':'Işıkta çok uzun kaldın.',0,2,15,'#eed6c8',500)
-  box(-104,34,208,44,22,'#ffda91');text(won?'Tekrar oyna':'Yeniden dene',0,56,17,'#382039')},0,.86+.14*u)})
+ fade(u,()=>{box(0,0,W,H,0,'#140c2390');at(225,393,()=>{box(-161,-86,322,won&&visit?233:188,27,'#291e39f8','#eeb578',1.7)
+  paw(0,-84,'#ffd685',1.65);text(won?'Afiyet olsun, Luna!':alarm?'Süre doldu!':'Köpek uyandı',0,-32,25);text(won?(kitchen?'Mutfaktan sessizce geçtin.':'İki gölgeyi de sessizce geçtin.'):alarm?'Zil çaldı, köpek uyandı.':'Işıkta çok uzun kaldın.',0,2,15,'#eed6c8',500)
+  box(-104,34,208,44,22,'#ffda91');text(won?'Tekrar oyna':'Yeniden dene',0,56,17,'#382039')
+  if(won&&visit){
+   box(-104,87,208,42,21,'#493656','#906979',1)
+   text(kitchen?'Salona dön':'Mutfağı dene',0,107,16,snow)
+  }
+ },0,.86+.14*u)})
 }
 function render(){
  c.save();c.scale(screen.width/W,screen.height/H);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.lineJoin=c.lineCap='round'
+ if(kitchen)kitchenDraw();else {
  shade();dog();clock();let behind=!inside()&&y<bed[1]-18&&x<139;if(!behind)paintBed(false);if(y>=ball[1])paintBall();if(guided&&mode==='play')guide();cat();if(behind)paintBed(false);paintBed(true);if(y<ball[1])paintBall()
+ }
  if(mode==='win'){
   let f=t-done
   for(let k of [0.72,1.2,1.68,2.16]){
    let v=(f-k)/.34
-   if(v>=0&&v<=1)fade(sin(v*P),()=>{for(let i of [-1,1])star(390+i*(9+9*v),139-15*v,3,'#ffedab')})
+   if(v>=0&&v<=1)fade(sin(v*P),()=>{for(let i of [-1,1])star(dish[0]+i*(9+9*v),dish[1]-17-15*v,3,'#ffedab')})
   }
  }
  if(mode!=='play')finish()
  else if(guided){let msg=tip();at(114,639,()=>{box(-98,-28,196,56,23,'#271931ed','#e6aa70be',1.2);text(msg,0,-8,15.5,snow,600)})
   for(let i=0;i<3;i++){let on=phase>i,now=phase===i;dot(96+i*18,651,now?3.6:2.4,on?glint:now?snow:'#513541',snow,.9)}
  }
- if(paused){box(0,0,W,H,0,'#170f29ac');box(65,261,320,336,28,'#261a34f9','#f4c88d',1.5);text('Luna’nın Gölgesi',225,311,26);text('Zil çalmadan mamaya ulaş.',225,347,16,'#f8ddca',500)
+ if(paused){box(0,0,W,H,0,'#170f29ac');box(65,261,320,336,28,'#261a34f9','#f4c88d',1.5);text(kitchen?'Gece Mutfağı':'Luna’nın Gölgesi',225,311,26);text('Zil çalmadan mamaya ulaş.',225,347,16,'#f8ddca',500)
  for(let [i,msg] of ['Devam et','Yeniden başla',mute?'Sesi aç':'Sesi kapat'].entries()){box(109,381+i*70,232,47,23,i===0?'#ffdc9b':'#433253');text(msg,225,404+i*70,17,i===0?'#281a31':snow)}}
  c.restore()
 }
-return {press,tick,render,key,reset,toggle,pauseHit,clockHit,clearKeys(){keys={}},status:()=>({level,guided,x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
+return {press,tick,render,key,reset,toggle,pauseHit,clockHit,clearKeys(){keys={}},lanternAt,pointerWalk:p=>kitchen?onFloor(p)&&lanternAt(p)<0:p[1]<595&&p[1]>92,status:()=>({level,guided,kitchen,lights:kitchen?lamps.map(a=>a.u):[],x,y,phase,lamp,angle,wake,mode,remaining,alarm,started,step,paused,goal,pet,sleep,lift,hop,apex,dir,ball:ball.slice(),travel,roll,aimPet,expression:expression(),meal:mode==="win"?t-done:-1,tip:tip()})}
 }
 
 async function actor(){
@@ -608,8 +794,15 @@ function sfx(id,t,p){
 }
 export async function boot(){
  const [cat,room,...sheets]=await Promise.all([actor(),...asset.map(read)])
- const preview=new URLSearchParams(location.search).get('rehber')==='0'
- const game=Luna(main,room,cat,make,sfx,sheets,{level:1,preview})
+ const args=new URLSearchParams(location.search)
+ const kitchen=args.get('oda')==='mutfak',preview=args.get('rehber')==='0'
+ if(kitchen){
+  document.title='Gece Mutfağı · Luna’nın Gölgesi'
+  main.setAttribute('aria-label','Gece Mutfağı. Zil çalmadan mamaya ulaş.')
+  sheets.push(...await Promise.all(['mutfak','fener','masa'].map(id=>read('./'+id+'.webp'))))
+ }
+ const visit=next=>{location.search=next==='mutfak'?'?oda=mutfak&v=gece1':'?v=gece1'}
+ const game=Luna(main,room,cat,make,sfx,sheets,{visit,level:kitchen?'mutfak':1,preview,kitchen})
  let last=null,pointer=null,away=document.hidden
  const coords=e=>{
   const b=main.getBoundingClientRect()
@@ -627,7 +820,7 @@ export async function boot(){
   e.preventDefault()
   const pos=coords(e),s=game.status()
   const pending=!s.paused&&s.mode==='play'&&game.pauseHit(pos)
-  const move=!pending&&!s.paused&&s.mode==='play'&&pos[1]<595&&pos[1]>92&&!game.clockHit(pos)
+  const move=!pending&&!s.paused&&s.mode==='play'&&game.pointerWalk(pos)&&!game.clockHit(pos)
   pointer={id:e.pointerId,pos,pending,move}
   if(main.setPointerCapture)try{main.setPointerCapture(e.pointerId)}catch{}
   sound()
@@ -637,7 +830,7 @@ export async function boot(){
   if(!pointer||e.pointerId!==pointer.id||away)return
   const pos=coords(e)
   if(pointer.pending&&(!game.pauseHit(pos)||Math.hypot(pos[0]-pointer.pos[0],pos[1]-pointer.pos[1])>13))pointer.pending=false
-  if(pointer.move&&pos[0]>=0&&pos[0]<=450&&pos[1]>=92&&pos[1]<=595)game.press(...pos,true)
+  if(pointer.move&&pos[0]>=0&&pos[0]<=450&&game.pointerWalk(pos))game.press(...pos,true)
  })
  main.addEventListener('pointerup',e=>{
   if(!pointer||e.pointerId!==pointer.id)return
