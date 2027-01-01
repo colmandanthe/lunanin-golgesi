@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#201320">
+<title>Salon · Luna’nın Gölgesi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#201320;display:grid;place-items:center;height:100vh;height:100dvh;color:#ffe3c6;font:500 1rem -apple-system,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+canvas{width:min(100vw,56.25vh);width:min(100vw,56.25dvh);height:auto;max-height:100dvh;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:block}
+aside{position:fixed;inset:0;text-align:center;background:radial-gradient(ellipse at 50% 40%,#673b48,#231328 75%);display:grid;align-content:center;justify-items:center;padding:1.4rem}
+[hidden]{display:none}
+img{width:min(58vw,34vh,280px);border-radius:50%;box-shadow:0 14px 36px #17061957}
+h1{font:700 clamp(1.65rem,7.5vw,2.5rem) Georgia,serif;letter-spacing:-.04em;margin:1.8rem 0 1.3rem}
+p{margin:.65rem 0 0;font-size:1rem} progress{appearance:none;border:0;border-radius:1rem;overflow:hidden;background:#251222;height:7px;width:min(60vw,235px);accent-color:#ffc684}
+progress::-webkit-progress-bar{background:#251222}progress::-webkit-progress-value{background:#ffbe83;border-radius:1rem;transition:width 180ms}
+button{margin:1rem;padding:.9rem 1.75rem;font:inherit;font-weight:bold;background:#ffd5aa;color:#301928;border:0;border-radius:2rem;cursor:pointer}
+</style>
+<link rel="modulepreload" href="./three-core.js">
+<link rel="modulepreload" href="./three.js">
+<link rel="modulepreload" href="./loader.js">
+</head>
+<body>
+<canvas aria-label="Luna’nın Gölgesi. Salon denemeleri. Bir bölüm seç." width="900" height="1600"></canvas>
+<aside><img src="./uyku.webp" alt=""><h1>Luna’nın Gölgesi</h1>
+<progress max="16" value="0" aria-label="Yükleme"></progress>
+<p role="status">On bölüm hazırlanıyor…</p>
+<button hidden onclick="location.reload()">Tekrar dene</button></aside>
+<script type="module">
+import('./salon.js?v=on1').then(app=>app.boot()).catch(e=>{
+ console.error(e)
+ document.querySelector('progress').hidden=true
+ document.querySelector('p').textContent=/webgl/i.test(e.message)?'Bu oyun için WebGL 2 destekli bir tarayıcı gerekiyor.':'Oyun yüklenemedi. Bağlantını kontrol edip tekrar dene.'
+ document.querySelector('button').hidden=false
+})
+</script></body></html>
